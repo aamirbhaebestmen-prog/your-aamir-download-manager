@@ -1,0 +1,314 @@
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+import urllib.request
+import threading
+import queue
+import os
+import re
+from urllib.parse import urlparse, unquote
+
+APP_NAME = "YOUR AAMIR DOWNLOADX PRO"
+
+class AamirDownloadX:
+    def __init__(self, root):
+        self.root = root
+        self.root.title(APP_NAME)
+        self.root.geometry("1100x680")
+        self.root.minsize(850, 550)
+        self.root.configure(bg="#101522")
+
+        self.folder = os.path.join(
+            os.path.expanduser("~"), "Downloads"
+        )
+        os.makedirs(self.folder, exist_ok=True)
+
+        self.events = queue.Queue()
+        self.downloads = {}
+
+        self.build_ui()
+        self.check_events()
+
+    def build_ui(self):
+        sidebar = tk.Frame(self.root, bg="#171F30", width=210)
+        sidebar.pack(side="left", fill="y")
+        sidebar.pack_propagate(False)
+
+        tk.Label(
+            sidebar, text="YOUR AAMIR",
+            bg="#171F30", fg="#55B8FF",
+            font=("Segoe UI", 18, "bold")
+        ).pack(pady=(28, 4))
+
+        tk.Label(
+            sidebar, text="DOWNLOADX PRO",
+            bg="#171F30", fg="white",
+            font=("Segoe UI", 10, "bold")
+        ).pack(pady=(0, 30))
+
+        for item in [
+            "All Downloads", "Downloading",
+            "Completed", "Video", "Audio",
+            "Documents", "Failed", "Settings"
+        ]:
+            tk.Button(
+                sidebar, text="   " + item,
+                bg="#171F30", fg="#DCE6F5",
+                activebackground="#263B59",
+                activeforeground="white",
+                relief="flat", anchor="w",
+                font=("Segoe UI", 11),
+                padx=15, pady=10
+            ).pack(fill="x", padx=8)
+
+        main = tk.Frame(self.root, bg="#101522")
+        main.pack(side="left", fill="both", expand=True)
+
+        top = tk.Frame(main, bg="#101522")
+        top.pack(fill="x", padx=25, pady=22)
+
+        tk.Label(
+            top, text="Download Center",
+            bg="#101522", fg="white",
+            font=("Segoe UI", 22, "bold")
+        ).pack(side="left")
+
+        tk.Button(
+            top, text="Choose Folder",
+            command=self.choose_folder,
+            bg="#263B59", fg="white",
+            relief="flat", padx=14, pady=9
+        ).pack(side="right")
+
+        linkbox = tk.Frame(main, bg="#1B2638")
+        linkbox.pack(fill="x", padx=25, pady=10)
+
+        tk.Label(
+            linkbox, text="PASTE DOWNLOAD LINK",
+            bg="#1B2638", fg="#8EA8C8",
+            font=("Segoe UI", 9, "bold")
+        ).pack(anchor="w", padx=15, pady=(12, 4))
+
+        self.url_entry = tk.Entry(
+            linkbox, bg="#263449", fg="white",
+            insertbackground="white",
+            relief="flat", font=("Segoe UI", 12)
+        )
+        self.url_entry.pack(
+            fill="x", padx=15, pady=7, ipady=10
+        )
+
+        tk.Button(
+            linkbox, text="⬇  DOWNLOAD NOW",
+            command=self.start_download,
+            bg="#1687F8", fg="white",
+            activebackground="#0870D8",
+            relief="flat",
+            font=("Segoe UI", 11, "bold"),
+            padx=20, pady=11
+        ).pack(anchor="e", padx=15, pady=12)
+
+        tablebox = tk.Frame(main, bg="#101522")
+        tablebox.pack(
+            fill="both", expand=True, padx=25, pady=18
+        )
+
+        columns = ("name", "size", "progress", "status")
+        self.table = ttk.Treeview(
+            tablebox, columns=columns, show="headings"
+        )
+
+        headings = {
+            "name": "FILE NAME",
+            "size": "SIZE",
+            "progress": "PROGRESS",
+            "status": "STATUS"
+        }
+
+        for col, heading in headings.items():
+            self.table.heading(col, text=heading)
+
+        self.table.column("name", width=330)
+        self.table.column("size", width=110)
+        self.table.column("progress", width=130)
+        self.table.column("status", width=160)
+
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure(
+            "Treeview",
+            background="#1B2638",
+            foreground="white",
+            fieldbackground="#1B2638",
+            rowheight=34,
+            font=("Segoe UI", 10)
+        )
+        style.configure(
+            "Treeview.Heading",
+            background="#263B59",
+            foreground="white",
+            font=("Segoe UI", 9, "bold")
+        )
+
+        self.table.pack(fill="both", expand=True)
+
+        self.status = tk.Label(
+            main, text="READY  |  YOUR AAMIR DOWNLOADX PRO",
+            bg="#171F30", fg="#55B8FF",
+            anchor="w", padx=15, pady=9
+        )
+        self.status.pack(fill="x", side="bottom")
+
+    def choose_folder(self):
+        folder = filedialog.askdirectory(
+            initialdir=self.folder
+        )
+        if folder:
+            self.folder = folder
+
+    def start_download(self):
+        url = self.url_entry.get().strip()
+
+        if not url.startswith(("http://", "https://")):
+            messagebox.showerror(
+                "Invalid Link",
+                "Please enter a valid HTTP or HTTPS link."
+            )
+            return
+
+        item = self.table.insert(
+            "", "end",
+            values=("Checking file...", "Unknown", "0%", "Starting")
+        )
+
+        self.downloads[item] = True
+
+        threading.Thread(
+            target=self.download_file,
+            args=(item, url),
+            daemon=True
+        ).start()
+
+        self.url_entry.delete(0, "end")
+
+    def download_file(self, item, url):
+        try:
+            request = urllib.request.Request(
+                url,
+                headers={"User-Agent": "Mozilla/5.0"}
+            )
+
+            with urllib.request.urlopen(
+                request, timeout=30
+            ) as response:
+
+                total = int(
+                    response.headers.get("Content-Length", 0)
+                )
+
+                filename = unquote(
+                    os.path.basename(urlparse(url).path)
+                )
+
+                if not filename:
+                    filename = "downloaded_file"
+
+                filename = re.sub(
+                    r'[<>:"/\\|?*]', "_", filename
+                )
+
+                path = os.path.join(self.folder, filename)
+
+                base, ext = os.path.splitext(path)
+                number = 1
+                while os.path.exists(path):
+                    path = f"{base}_{number}{ext}"
+                    number += 1
+
+                self.events.put(
+                    (item, "name", filename)
+                )
+
+                downloaded = 0
+
+                with open(path, "wb") as file:
+                    while True:
+                        data = response.read(65536)
+                        if not data:
+                            break
+
+                        file.write(data)
+                        downloaded += len(data)
+
+                        percent = (
+                            downloaded * 100 / total
+                            if total else 0
+                        )
+
+                        self.events.put((
+                            item, "progress",
+                            f"{percent:.1f}%",
+                            downloaded,
+                            total
+                        ))
+
+            self.events.put((item, "done"))
+
+        except Exception as error:
+            self.events.put(
+                (item, "failed", str(error))
+            )
+
+    def check_events(self):
+        try:
+            while True:
+                event = self.events.get_nowait()
+                item = event[0]
+                action = event[1]
+
+                if action == "name":
+                    values = list(self.table.item(
+                        item, "values"
+                    )["values"])
+                    values[0] = event[2]
+                    self.table.item(item, values=values)
+
+                elif action == "progress":
+                    _, _, percent, downloaded, total = event
+                    size = (
+                        f"{downloaded / 1048576:.1f} MB"
+                    )
+                    values = list(self.table.item(
+                        item, "values"
+                    )["values"])
+                    values[1] = size
+                    values[2] = percent
+                    values[3] = "Downloading"
+                    self.table.item(item, values=values)
+
+                elif action == "done":
+                    values = list(self.table.item(
+                        item, "values"
+                    )["values"])
+                    values[3] = "Completed"
+                    self.table.item(item, values=values)
+
+                elif action == "failed":
+                    values = list(self.table.item(
+                        item, "values"
+                    )["values"])
+                    values[3] = "Failed"
+                    self.table.item(item, values=values)
+                    self.status.config(
+                        text="Download failed: " + event[2][:100]
+                    )
+
+        except queue.Empty:
+            pass
+
+        self.root.after(150, self.check_events)
+
+
+if __name__ == "__main__":
+    window = tk.Tk()
+    app = AamirDownloadX(window)
+    window.mainloop()
