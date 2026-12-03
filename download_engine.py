@@ -1,7 +1,9 @@
+
 import os
-import urllib.request
-import threading
+import re
 import time
+import threading
+import urllib.request
 from urllib.parse import urlparse, unquote
 
 
@@ -31,6 +33,7 @@ class DownloadEngine:
 
     def stop(self):
         self.cancelled = True
+        self.paused = False
 
     def report(self, status, downloaded=0, total=0):
         if self.callback:
@@ -39,6 +42,9 @@ class DownloadEngine:
             )
 
     def download(self):
+        path = None
+        temp_path = None
+
         try:
             os.makedirs(self.folder, exist_ok=True)
 
@@ -46,20 +52,24 @@ class DownloadEngine:
                 os.path.basename(urlparse(self.url).path)
             ) or "downloaded_file"
 
-            name = os.path.basename(name)
+            name = re.sub(r'[<>:"/\\|?*]', "_", name)
+
             path = os.path.join(self.folder, name)
-
             base, ext = os.path.splitext(path)
-            number = 1
 
+            number = 1
             while os.path.exists(path):
-                path = f"{base}_{number}{ext}"
+                path = "{}_{}{}".format(base, number, ext)
                 number += 1
+
+            temp_path = path + ".part"
 
             request = urllib.request.Request(
                 self.url,
                 headers={"User-Agent": "Mozilla/5.0"}
             )
+
+            self.report("Connecting")
 
             with urllib.request.urlopen(
                 request, timeout=30
@@ -73,7 +83,7 @@ class DownloadEngine:
                 previous_time = time.time()
                 previous_bytes = 0
 
-                with open(path, "wb") as file:
+                with open(temp_path, "wb") as file:
                     while True:
 
                         if self.cancelled:
@@ -90,6 +100,10 @@ class DownloadEngine:
 
                         if not data:
                             break
+
+                        if self.cancelled:
+                            self.report("Cancelled")
+                            return
 
                         file.write(data)
                         downloaded += len(data)
@@ -111,7 +125,21 @@ class DownloadEngine:
                             total
                         )
 
+            if self.cancelled:
+                self.report("Cancelled")
+                return
+
+            os.rename(temp_path, path)
             self.report("Completed", downloaded, total)
 
         except Exception as error:
             self.report("Failed: " + str(error))
+
+        finally:
+            if self.cancelled and temp_path:
+                try:
+                    if os.path.exists(temp_path):
+                        os.remove(temp_path)
+                except OSError:
+                    pass
+                    
