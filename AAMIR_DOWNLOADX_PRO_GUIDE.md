@@ -1,0 +1,1 @@
+A powerful, modern and professional Windows download manager with advanced downloading, browser integration, video detection, download scheduling, pause and resume, speed monitoring, file management and a beautiful premium interface. Designed by YOUR AAMIR.
